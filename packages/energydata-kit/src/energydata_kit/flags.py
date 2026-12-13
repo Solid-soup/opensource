@@ -11,7 +11,7 @@ import numbers
 import operator
 from collections.abc import Collection
 from enum import IntFlag
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -122,7 +122,7 @@ def _duration(value: object, name: str) -> pd.Timedelta:
     if isinstance(value, bool | np.bool_ | numbers.Number):
         raise TypeError(f"{name} must be a duration such as '1h' or a Timedelta, got {value!r}")
     try:
-        td = pd.Timedelta(value)  # type: ignore[arg-type]
+        td = cast(pd.Timedelta, pd.Timedelta(cast(Any, value)))
     except (TypeError, ValueError) as exc:
         raise ValueError(f"{name} must be a duration such as '1h', got {value!r}") from exc
     if pd.isna(td) or td <= pd.Timedelta(0):
