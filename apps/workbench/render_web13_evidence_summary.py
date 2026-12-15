@@ -22,6 +22,34 @@ NEGATIVE = frozenset(
 BROWSERS = frozenset({"chromium", "firefox", "webkit"})
 
 
+def strict_receipt_json(raw: bytes) -> dict[str, object]:
+    """Refuse ambiguous members and non-JSON numeric constants."""
+
+    def object_pairs(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError("Duplicate JSON member")
+            out[key] = value
+        return out
+
+    def reject_constant(_value):
+        raise ValueError("Non-JSON numeric constant")
+
+    data = json.loads(raw.decode("utf-8"), object_pairs_hook=object_pairs, parse_constant=reject_constant)
+    if not isinstance(data, dict):
+        raise ValueError("Receipt must be a JSON object")
+    return data
+
+
+def read_raw_receipt(path: Path, limit: int = 256 * 1024) -> dict[str, object]:
+    with path.open("rb") as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError("Receipt exceeds size limit")
+    return strict_receipt_json(raw)
+
+
 def validated(
     data: dict[str, object],
     expected_commit: str | None = None,
@@ -120,12 +148,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--expected-browser", choices=sorted(BROWSERS))
     args = parser.parse_args(argv)
     try:
-        if args.file.stat().st_size > 256 * 1024:
-            raise ValueError("Receipt exceeds size limit")
-        document = json.loads(args.file.read_text(encoding="utf-8"))
-        if not isinstance(document, dict):
-            raise ValueError("Expected JSON object")
-    except (OSError, ValueError, UnicodeError) as exc:
+        document = read_raw_receipt(args.file)
+    except (OSError, ValueError, UnicodeError, RecursionError) as exc:
         print(f"WEB-13 evidence invalid: {exc}", file=sys.stderr)
         return 2
     print(summary(document, args.expected_commit, args.expected_browser), end="")

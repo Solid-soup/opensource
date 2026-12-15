@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import io
 import json
 import re
 import subprocess
 import sys
 import zipfile
+import zlib
 from pathlib import Path
 
 from release_status_report import report as package_report
@@ -50,33 +52,54 @@ def head_sha(root: Path) -> str:
     return sha
 
 
+def strict_receipt_json(raw: bytes) -> dict[str, object]:
+    """Refuse ambiguous members and non-JSON numeric constants."""
+
+    def object_pairs(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError("Duplicate JSON member")
+            out[key] = value
+        return out
+
+    def reject_constant(_value):
+        raise ValueError("Non-JSON numeric constant")
+
+    data = json.loads(raw.decode("utf-8"), object_pairs_hook=object_pairs, parse_constant=reject_constant)
+    if not isinstance(data, dict):
+        raise ValueError("Receipt must be a JSON object")
+    return data
+
+
 def read_receipt(path: Path) -> dict[str, object]:
-    """Read JSON or one safe, bounded GitHub Actions artifact ZIP in memory."""
-    if path.stat().st_size > MAX_RECEIPT_BYTES:
+    """Read one immutable, bounded JSON or ZIP snapshot without extraction."""
+    with path.open("rb") as stream:
+        snapshot = stream.read(MAX_RECEIPT_BYTES + 1)
+    if len(snapshot) > MAX_RECEIPT_BYTES:
         raise ValueError("Artifact exceeds size limit")
     if path.suffix.lower() == ".zip":
-        with zipfile.ZipFile(path) as archive:
+        with zipfile.ZipFile(io.BytesIO(snapshot)) as archive:
             entries = archive.infolist()
             if len(entries) != 1 or entries[0].filename != RECEIPT_MEMBER:
                 raise ValueError("Expected exactly one known review receipt")
             info = entries[0]
             if (
                 info.is_dir()
+                or info.flag_bits & 1
+                or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
                 or info.file_size > MAX_JSON_BYTES
                 or info.compress_size > MAX_RECEIPT_BYTES
-                or (info.external_attr >> 16) & 0o170000 == 0o120000
+                or (info.external_attr >> 16) & 0o170000 not in (0, 0o100000)
             ):
                 raise ValueError("Unsafe or oversized receipt entry")
             with archive.open(info) as stream:
                 raw = stream.read(MAX_JSON_BYTES + 1)
     else:
-        raw = path.read_bytes()
+        raw = snapshot
     if len(raw) > MAX_JSON_BYTES:
         raise ValueError("Receipt exceeds JSON size limit")
-    data = json.loads(raw.decode("utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError("Receipt must be a JSON object")
-    return data
+    return strict_receipt_json(raw)
 
 
 def browser_matrix(
@@ -113,7 +136,7 @@ def browser_matrix(
                             "run_url": link,
                             "reason": "Receipt and run URL not independently verified via GitHub API",
                         }
-            except (OSError, UnicodeError, ValueError, zipfile.BadZipFile, EOFError):
+            except (OSError, ValueError, zipfile.BadZipFile, EOFError, RuntimeError, zlib.error):
                 result["reason"] = "Receipt unreadable or malformed"
         results[browser] = result
     return results

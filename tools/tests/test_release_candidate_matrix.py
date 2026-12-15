@@ -150,3 +150,21 @@ def test_oversized_decompressed_zip_entry_rejected(tmp_path: Path) -> None:
         archive.writestr("web13-synthetic-review.json", "x" * 9000)
     result = MODULE.browser_matrix(SHA, {"chromium": path}, {"chromium": URL}, validator)
     assert result["chromium"]["status"] == "NOT_VERIFIED"
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    ['"browser":"firefox","browser":"chromium"', '"nested":{"x":1,"x":2}', '"x":NaN'],
+)
+def test_ambiguous_receipt_is_not_verified(tmp_path: Path, suffix: str) -> None:
+    base = json.dumps({"browser": "chromium", "source_commit": SHA, "github_run_id": "123456"})
+    payload = base[:-1] + "," + suffix + "}"
+    for extension in (".json", ".zip"):
+        path = tmp_path / ("ambiguous" + extension)
+        if extension == ".zip":
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr(MODULE.RECEIPT_MEMBER, payload)
+        else:
+            path.write_text(payload, encoding="utf-8")
+        matrix = MODULE.browser_matrix(SHA, {"chromium": path}, {"chromium": URL}, validator)
+        assert matrix["chromium"]["status"] == "NOT_VERIFIED"

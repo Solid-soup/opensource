@@ -123,9 +123,6 @@ def test_run_id_is_strictly_validated_and_exported() -> None:
     import pytest
 
     for bad in ("", "0", "-1", "not-a-number", "１２３", "01"):
-        if bad == "01":
-            # Leading zero is rejected downstream by the canonical run-URL check.
-            continue
         with pytest.raises(ValueError):
             MODULE.export_receipt(fixture(), SHA, "chromium", bad)
 

@@ -16,17 +16,22 @@ from pathlib import Path
 
 MAX_BYTES = 256 * 1024
 COMMIT = re.compile(r"[0-9a-f]{40}\Z")
+RUN_ID = re.compile(r"[1-9][0-9]*\Z")
 BROWSERS = ("chromium", "firefox", "webkit")
 
 
-def validator():
+def evidence_module():
     path = Path(__file__).with_name("render_web13_evidence_summary.py")
     spec = importlib.util.spec_from_file_location("rc02_web13_validator", path)
     if spec is None or spec.loader is None:
         raise ValueError("WEB-13 validator unavailable")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.validated
+    return module
+
+
+def validator():
+    return evidence_module().validated
 
 
 def export_receipt(
@@ -34,7 +39,7 @@ def export_receipt(
 ) -> dict[str, object]:
     if COMMIT.fullmatch(commit) is None or browser not in BROWSERS:
         raise ValueError("Invalid expected run identity")
-    if run_id is not None and (not run_id.isascii() or not run_id.isdecimal() or int(run_id) <= 0):
+    if run_id is not None and (not isinstance(run_id, str) or RUN_ID.fullmatch(run_id) is None):
         raise ValueError("Invalid GitHub run ID")
     ok, reason = validator()(data, commit, browser)
     if not ok:
@@ -79,17 +84,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-id", required=True, help="GitHub Actions run ID")
     args = parser.parse_args(argv)
     try:
-        if args.input.stat().st_size > MAX_BYTES:
-            raise ValueError("Receipt exceeds size limit")
-        data = json.loads(args.input.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            raise ValueError("Receipt must be a JSON object")
+        data = evidence_module().read_raw_receipt(args.input, MAX_BYTES)
         result = export_receipt(data, args.expected_commit, args.expected_browser, args.run_id)
         serialized = json.dumps(result, indent=2, sort_keys=True) + "\n"
         if len(serialized.encode("utf-8")) > 8192:
             raise ValueError("Sanitized receipt unexpectedly large")
         args.output.write_text(serialized, encoding="utf-8")
-    except (OSError, UnicodeError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, UnicodeError, ValueError, KeyError, TypeError, RecursionError) as exc:
         # Avoid displaying raw input contents in GitHub job logs.
         print(f"WEB-13 review receipt not exported: {type(exc).__name__}", file=sys.stderr)
         return 1
