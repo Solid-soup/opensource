@@ -39,9 +39,8 @@ class IngestionContract(unittest.TestCase):
         self.good = EXPORT.export_receipt(self.raw, SHA, "chromium", "123456")
 
     def matrix_status(self, path):
-        return MATRIX.browser_matrix(SHA, {"chromium": path}, {"chromium": URL}, RENDER.validated)[
-            "chromium"
-        ]["status"]
+        matrix = MATRIX.browser_matrix(SHA, {"chromium": path}, {"chromium": URL}, RENDER.validated)
+        return matrix["chromium"]["status"]
 
     def artifact(self, text, compression=zipfile.ZIP_DEFLATED):
         path = self.root / "artifact.zip"
@@ -59,10 +58,9 @@ class IngestionContract(unittest.TestCase):
             self.assertEqual(self.matrix_status(path), "RECEIPT_VALID_REVIEW_REQUIRED")
 
     def test_exporter_rejects_noncanonical_run_ids(self):
-        for run in ("01", "000123", "", "0", "１２３", "-1", 123):
-            with self.subTest(run=run):
-                with self.assertRaises(ValueError):
-                    EXPORT.export_receipt(self.raw, SHA, "chromium", run)
+        for run in ("01", "000123", "", "0", "\uff11\uff12\uff13", "-1", 123):
+            with self.subTest(run=run), self.assertRaises(ValueError):
+                EXPORT.export_receipt(self.raw, SHA, "chromium", run)
 
     def test_duplicate_top_level_and_nested_rejected_by_all_stages(self):
         for suffix in ('"browser":"firefox","browser":"chromium"', '"metadata":{"x":1,"x":2}', '"extra":NaN'):
