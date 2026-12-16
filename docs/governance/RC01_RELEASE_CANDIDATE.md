@@ -100,3 +100,15 @@ job summary, wheel digest, exact source commit and network hosts.
 ## Change history — continued
 - 2026-11-05: Updated RC-01 handoff to match implemented RC-02/03 short-lived
   ZIP artifacts, exact run-ID binding and reported signed ownership agreement.
+
+
+### 2026-12-15 — receipt ingestion consistency
+
+The exporter and candidate matrix now require the same nonzero canonical decimal
+run identifier (no leading zero). The raw exporter/summary and matrix reject
+duplicate JSON members and non-JSON constants, including in nested objects. Each
+reads a bounded byte snapshot, and ZIP review accepts only stored/deflated,
+unencrypted regular receipt entries without extraction. Invalid compression,
+corrupt data and malformed receipts remain NOT_VERIFIED. No receipt is treated
+as independent GitHub verification or publication authorization. The overall
+release decision remains NO_GO pending all human gates.
